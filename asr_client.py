@@ -34,11 +34,12 @@ class ASRClient:
             on_open=lambda ws: self._on_open(ws),
             on_message=lambda ws, message: self._on_message(ws, message, on_transcript),
             on_error=lambda _ws, error: print(f"[ASR] WebSocket error: {error}"),
-            on_close=lambda _ws, *_: self.stop_event.set(),
+            on_close=lambda _ws, *_: self._on_close(),
         )
 
         threading.Thread(target=self.ws.run_forever, daemon=True).start()
         self.ready_event.wait()
+        return not self.stop_event.is_set()
 
     def _on_open(self, ws):
         ws.send(
@@ -53,6 +54,10 @@ class ASRClient:
                 }
             )
         )
+        self.ready_event.set()
+
+    def _on_close(self):
+        self.stop_event.set()
         self.ready_event.set()
 
     def _on_message(self, _ws, message, on_transcript):

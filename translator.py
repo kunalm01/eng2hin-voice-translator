@@ -4,10 +4,13 @@ import re
 from groq import Groq
 
 
+DEFAULT_MODEL = "openai/gpt-oss-120b"
+
+
 class GroqTranslator:
-    def __init__(self, api_key=None, model="llama-3.3-70b-versatile"):
+    def __init__(self, api_key=None, model=None):
         self.api_key = api_key or os.environ.get("GROQ_API_KEY")
-        self.model = model
+        self.model = model or os.environ.get("GROQ_MODEL", DEFAULT_MODEL)
         self.client = Groq(api_key=self.api_key) if self.api_key else None
 
     def translate_to_hindi(self, text: str) -> str:
@@ -63,8 +66,14 @@ class GroqTranslator:
                 f"Input: {text}"
             )
 
+        options = {}
+        if "gpt-oss" in self.model:
+            # Keep latency low and leave the reasoning out of the reply.
+            options = {"reasoning_effort": "low", "include_reasoning": False}
+
         response = self.client.chat.completions.create(
             model=self.model,
+            **options,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -77,47 +86,22 @@ class GroqTranslator:
         if not translated_text:
             return False
 
-        if self._looks_like_chat_response(translated_text):
+        if self._looks_like_chat_response(source_text, translated_text):
             return False
 
-        if self._suspicious_first_person(source_text, translated_text):
-            return False
-
-        if self._adds_new_information(source_text, translated_text):
+        if self._is_much_longer(source_text, translated_text):
             return False
 
         return True
 
-    def _looks_like_chat_response(self, translated_text: str) -> bool:
-        patterns = (
-            "अनुवाद कर रहा",
-            "अनुवाद कर रही",
-            "मैं अंग्रेजी से",
-            "मैं आपके लिए",
-            "आपके लिए अंग्रेजी",
-            "मैं आपके",
-            "मैं यह",
-            "मैं ",
-        )
-        if any(pattern in translated_text for pattern in patterns):
-            return True
-        return translated_text.startswith("मैं ") and not translated_text.startswith("मैं क्या")
+    def _looks_like_chat_response(self, source_text: str, translated_text: str) -> bool:
+        # The model talking about the task instead of doing it. These phrases are
+        # fine when the speaker was actually talking about translation or languages.
+        if re.search(r"translat|hindi|english", source_text, re.IGNORECASE):
+            return False
+        patterns = ("अनुवाद कर", "अंग्रेजी से हिंदी", "अंग्रेज़ी से हिंदी")
+        return any(pattern in translated_text for pattern in patterns)
 
-    def _suspicious_first_person(self, source_text: str, translated_text: str) -> bool:
-        source_mentions_first_person = re.search(r"\b(I|i|I'm|I am|we are|we can|we'll|I'll|we)\b", source_text) is not None
-        source_mentions_first_person = source_mentions_first_person or re.search(r"\b(I'm|I am|I can|we can|we are|I'll|I'll be)\b", source_text) is not None
-        suspicious_phrase = "मैं अंग्रेजी से" in translated_text or "अनुवाद कर" in translated_text
-        return suspicious_phrase and not source_mentions_first_person
-
-    def _adds_new_information(self, source_text: str, translated_text: str) -> bool:
-        source_words = set(re.findall(r"[\w']+", source_text.lower()))
-        translated_words = set(re.findall(r"[\w']+", translated_text.lower()))
-        if len(translated_text.split()) > max(2, len(source_text.split()) + 6):
-            return True
-        if "doing" in source_words and "कर" not in translated_text:
-            return True
-        if "meeting" in source_words and "मीटिंग" not in translated_text and "बैठक" not in translated_text:
-            return True
-        if source_words and "google" in source_words and "google" not in translated_words:
-            return True
-        return False
+    def _is_much_longer(self, source_text: str, translated_text: str) -> bool:
+        # A long output usually means the model answered or explained.
+        return len(translated_text.split()) > max(2, len(source_text.split()) + 6)

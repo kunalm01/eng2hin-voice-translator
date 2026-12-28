@@ -2,28 +2,36 @@
 
 ## Overview
 
-Real-time English to Hindi voice translator.
+Real-time English to Hindi voice translator. Speak English into the microphone; the app transcribes it locally with Whisper, translates it with a model hosted on Groq, and speaks the Hindi back.
 
 ## Architecture
 
-![Architecture diagram](/Users/kunal/Desktop/Pers/submission/architecture.svg)
+![Architecture diagram](architecture.svg)
 
 ## Setup
 
+You need Python 3.11 or newer, a microphone, a [Groq API key](https://console.groq.com/keys) and an internet connection (translation and speech synthesis are online services).
+
+PyAudio needs the PortAudio library: `brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Debian or Ubuntu.
+
 ```bash
-export GROQ_API_KEY="your-groq-api-key"
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+export GROQ_API_KEY="your-groq-api-key"
 ```
+
+The translation model defaults to `openai/gpt-oss-120b`. Set `GROQ_MODEL` to use another one.
 
 ## Running Instructions
 
-Terminal 1:
+Terminal 1 (the first run downloads the Whisper `small` model, a few hundred MB):
 
 ```bash
 python server.py
 ```
 
-Terminal 2:
+Wait for `Server listening`, then in terminal 2 (activate the virtual environment and export the key there too):
 
 ```bash
 python client.py
@@ -42,8 +50,16 @@ python client.py
 * Duplicate transcripts
 * Partial transcript stabilization
 * Named entity preservation
-* Filler removal
 * TTS feedback suppression
+
+## Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+The tests replace Groq with a stub, so they need no API key, microphone or model.
 
 ## Limitations
 

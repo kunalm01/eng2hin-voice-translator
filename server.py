@@ -11,6 +11,7 @@ from faster_whisper import WhisperModel
 
 
 MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+PREROLL_BYTES = 16000 * 2  # one second of 16 kHz 16-bit mono
 
 
 def _recv_exact(conn, size):
@@ -140,6 +141,8 @@ class SimpleASRServer:
                 silence_frames += 1
 
             if speech_started_at is None:
+                # Keep one second of lead-in, not every second of idle silence.
+                del audio_buffer[:-PREROLL_BYTES]
                 continue
 
             if len(audio_buffer) < 16000 * 2 * 2:

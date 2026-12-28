@@ -35,8 +35,7 @@
 
   <rect class="box" x="300" y="670" width="600" height="120"/>
   <text class="title" x="600" y="712" text-anchor="middle">Hindi Text</text>
-  <text class="body" x="600" y="745" text-anchor="middle">Named Entity Protection</text>
-  <text class="body" x="600" y="773" text-anchor="middle">Filler Word Removal</text>
+  <text class="body" x="600" y="752" text-anchor="middle">Named Entity Protection</text>
 
   <rect class="box" x="350" y="840" width="500" height="110"/>
   <text class="title" x="600" y="882" text-anchor="middle">Edge-TTS</text>

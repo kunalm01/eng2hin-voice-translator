@@ -1,7 +1,8 @@
 import queue
+import re
+import sys
 import threading
 import time
-import re
 from difflib import SequenceMatcher
 
 from asr_client import ASRClient
@@ -12,13 +13,12 @@ from tts import TTSManager
 TRANSLATION_QUEUE = queue.Queue()
 SHUTDOWN = threading.Event()
 LOCK = threading.Lock()
+DUPLICATE_WINDOW = 10.0
 LATEST_TEXT = ""
 LATEST_TS = 0.0
 LATEST_COMPLETED = False
 CURRENT_PARTIAL_TEXT = ""
-LAST_FINAL_TEXT = ""
 LAST_TRANSLATED_TEXT = ""
-LAST_TRANSLATED_AT = 0.0
 LAST_TRANSLATION_TIME = 0.0
 CURRENT_UTTERANCE_ID = 0
 LAST_FINAL_UTTERANCE_ID = -1
@@ -28,47 +28,23 @@ ASR_PAUSE_UNTIL = 0.0
 tts_manager = None
 
 
-def is_duplicate_final(text):
-    if not text:
-        return False
-
-    candidates = [LAST_FINAL_TEXT, LAST_TRANSLATED_TEXT]
-    for previous in candidates:
-        if not previous:
-            continue
-        similarity = SequenceMatcher(None, text.lower(), previous.lower()).ratio()
-        if (
-            text == previous
-            or text.startswith(previous)
-            or previous.startswith(text)
-            or similarity > 0.90
-        ):
-            return True
-    return False
-
-
 def normalize_text(text):
     text = text.lower()
-    text = re.sub(r"[^\w\s]", " ", text)
+    text = re.sub(r"[!-/:-@\[-`{-~।]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
     return text
 
 
-def is_similar_utterance(current_text):
-    normalized_current = normalize_text(current_text)
-    if not normalized_current or not LAST_TRANSLATED_TEXT:
+def is_duplicate(text):
+    """True when text repeats what was translated a few seconds ago.
+
+    A sentence that merely starts with the previous one is new speech.
+    """
+    if not LAST_TRANSLATED_TEXT or time.time() - LAST_TRANSLATION_TIME >= DUPLICATE_WINDOW:
         return False
-
-    normalized_last = normalize_text(LAST_TRANSLATED_TEXT)
-    similarity = SequenceMatcher(None, normalized_current, normalized_last).ratio()
-    if similarity > 0.80:
-        return True
-
-    if LAST_TRANSLATION_TIME and time.time() - LAST_TRANSLATION_TIME < 10.0:
-        if normalized_current.startswith(normalized_last) or normalized_last.startswith(normalized_current):
-            return True
-
-    return False
+    current = normalize_text(text)
+    previous = normalize_text(LAST_TRANSLATED_TEXT)
+    return SequenceMatcher(None, current, previous).ratio() > 0.95
 
 
 def translate_worker(translator, tts):
@@ -85,20 +61,23 @@ def translate_worker(translator, tts):
                 with LOCK:
                     LAST_TTS_FINISHED_AT = time.time()
                     ASR_PAUSE_UNTIL = LAST_TTS_FINISHED_AT + 2.5
+            else:
+                print(f"[Skipped] No usable translation for: {text}")
+        except Exception as error:
+            # One failed request must not stop the worker for the rest of the session.
+            print(f"[Error] {error}")
         finally:
             TRANSLATION_QUEUE.task_done()
 
 
 def stabilizer_worker():
-    global LAST_TRANSLATED_TEXT, LAST_TRANSLATED_AT, LAST_FINAL_TEXT, LAST_FINAL_UTTERANCE_ID, LAST_TRANSLATION_TIME
-    global CURRENT_PARTIAL_TEXT, LATEST_TS, LATEST_COMPLETED
+    global LAST_TRANSLATED_TEXT, LAST_FINAL_UTTERANCE_ID, LAST_TRANSLATION_TIME
     while not SHUTDOWN.is_set():
         time.sleep(0.1)
         with LOCK:
             text = CURRENT_PARTIAL_TEXT.strip()
             ts = LATEST_TS
             completed = LATEST_COMPLETED
-            last_translated = LAST_TRANSLATED_TEXT
             utterance_id = CURRENT_UTTERANCE_ID
             asr_pause_until = ASR_PAUSE_UNTIL
 
@@ -108,39 +87,21 @@ def stabilizer_worker():
             continue
 
         if completed:
-            if is_duplicate_final(text):
+            if utterance_id == LAST_FINAL_UTTERANCE_ID:
                 continue
-            if is_similar_utterance(text):
+            LAST_FINAL_UTTERANCE_ID = utterance_id
+            if is_duplicate(text):
                 continue
-            with LOCK:
-                if utterance_id == LAST_FINAL_UTTERANCE_ID:
-                    continue
-                LAST_FINAL_TEXT = text
-                LAST_FINAL_UTTERANCE_ID = utterance_id
-                LAST_TRANSLATED_TEXT = text
-                LAST_TRANSLATED_AT = time.time()
-                LAST_TRANSLATION_TIME = LAST_TRANSLATED_AT
-            TRANSLATION_QUEUE.put(text)
-            continue
-
-        # Fallback only when completed=True never arrives.
-        if time.time() - ts < 3.0:
-            continue
-        if len(text) <= 20 or text == last_translated:
-            continue
-
-        if is_duplicate_final(text):
-            continue
-        if is_similar_utterance(text):
-            continue
+        else:
+            # Fallback only when completed=True never arrives.
+            if time.time() - ts < 3.0:
+                continue
+            if len(text) <= 20 or text == LAST_TRANSLATED_TEXT or is_duplicate(text):
+                continue
 
         with LOCK:
-            if text == LAST_TRANSLATED_TEXT:
-                continue
             LAST_TRANSLATED_TEXT = text
-            LAST_TRANSLATED_AT = time.time()
-            LAST_TRANSLATION_TIME = LAST_TRANSLATED_AT
-
+            LAST_TRANSLATION_TIME = time.time()
         TRANSLATION_QUEUE.put(text)
 
 
@@ -172,19 +133,21 @@ def on_transcript(text, segments):
 
 def main():
     translator = GroqTranslator()
+    if translator.client is None:
+        sys.exit("GROQ_API_KEY is not set. See the Setup section of README.md.")
     global tts_manager
     tts_manager = TTSManager()
-
-    print("[Cue] Start speaking in English now.")
 
     threading.Thread(target=translate_worker, args=(translator, tts_manager), daemon=True).start()
     threading.Thread(target=stabilizer_worker, daemon=True).start()
 
     client = ASRClient()
-    client.connect(on_transcript)
+    if not client.connect(on_transcript):
+        sys.exit("Could not reach the ASR server. Start it first: python server.py")
 
     try:
         client.start_microphone()
+        print("[Cue] Start speaking in English now.")
         client.stream_microphone()
     except KeyboardInterrupt:
         print("Shutting down...")
