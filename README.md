@@ -8,17 +8,12 @@ No screenshot: it is a voice app that runs in a terminal. The diagram shows the 
 
 ```mermaid
 flowchart TB
-    subgraph L["Listen, on your computer"]
-        direction LR
-        U([You speak<br/>English]) --> A["Wait for<br/>a pause"] --> B["Whisper writes<br/>the words"] --> C["Drop<br/>repeats"]
-    end
-    subgraph R["Reply, with text sent online"]
-        direction LR
-        D["AI model<br/>translates<br/><i>Groq</i>"] --> E{"A real<br/>translation?"}
-        E -- "yes" --> F["Say it in Hindi<br/><i>Edge TTS</i>"]
-        E -- "no, twice" --> X["Skip it"]
-    end
-    L --> R
+    U([You speak English,<br/>then pause]) --> B["Whisper writes the words<br/><i>on your computer</i>"]
+    B --> C["Drop repeats"]
+    C --> D["AI model translates<br/><i>Groq, online</i>"]
+    D --> E{"A real<br/>translation?"}
+    E -- "yes" --> F["Say it in Hindi<br/><i>Edge TTS, online</i>"]
+    E -- "no, twice" --> X["Skip it"]
 ```
 
 Your recorded voice stays on your computer. The text goes to Groq, and the Hindi reply goes to Microsoft's speech service.
