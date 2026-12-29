@@ -32,17 +32,16 @@ Your recorded voice stays on your computer. The text goes to Groq, and the Hindi
 - Saying the exact same sentence twice in a row can be ignored the second time.
 - Pauses are found by loudness alone, so a quiet microphone or a noisy room will upset it.
 - The reply check is rough: a short wrong answer can pass, and a long correct translation can be skipped.
-- Playback is built around macOS. On Windows the Hindi audio will not play.
+- Playback is built around macOS. On Windows the Hindi audio will not play, and on Linux it depends on which audio player is installed.
 - The speech server has no password. Start it with `--host 127.0.0.1` so other machines cannot reach it.
 
 ## Run it
 
-You need Python, a microphone, an internet connection and a [Groq API key](https://console.groq.com/keys).
+You need Python, a microphone, an internet connection, a [Groq API key](https://console.groq.com/keys) and PortAudio (`brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Debian or Ubuntu).
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export GROQ_API_KEY="your-groq-api-key"
 python server.py --host 127.0.0.1
 ```
 
@@ -55,9 +54,7 @@ python client.py
 ```
 
 <details>
-<summary>PortAudio, models, settings and tests</summary>
-
-**PortAudio.** PyAudio needs it: `brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Debian or Ubuntu.
+<summary>Models, settings and tests</summary>
 
 **Models**
 
