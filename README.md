@@ -1,69 +1,77 @@
-# eng2hin-voice-translator
+# eng2hin voice translator
 
-## Overview
+**For an English speaker talking to a Hindi listener: say a sentence, pause, and your computer says it in Hindi.**
 
-Real-time English to Hindi voice translator. Speak English into the microphone; the app transcribes it locally with Whisper, translates it with a model hosted on Groq, and speaks the Hindi back.
+No screenshot: it is a voice app that runs in a terminal. The diagram shows the whole path.
 
-## Architecture
+## How it works
 
-![Architecture diagram](architecture.svg)
+```mermaid
+flowchart TB
+    subgraph L["Listen, on your computer"]
+        direction LR
+        U([You speak<br/>English]) --> A["Wait for<br/>a pause"] --> B["Whisper writes<br/>the words"] --> C["Drop<br/>repeats"]
+    end
+    subgraph R["Reply, with text sent online"]
+        direction LR
+        D["AI model<br/>translates<br/><i>Groq</i>"] --> E{"A real<br/>translation?"}
+        E -- "yes" --> F["Say it in Hindi<br/><i>Edge TTS</i>"]
+        E -- "no, twice" --> X["Skip it"]
+    end
+    L --> R
+```
 
-## Setup
+Your recorded voice stays on your computer. The text goes to Groq, and the Hindi reply goes to Microsoft's speech service.
 
-You need Python 3.11 or newer, a microphone, a [Groq API key](https://console.groq.com/keys) and an internet connection (translation and speech synthesis are online services).
+**The one design decision that matters:** the model's reply is not trusted. A chat model can answer your question instead of translating it, so a reply that is much longer than what you said, or talks about translating, is rejected. It is asked once more with stricter wording, then the sentence is skipped.
 
-PyAudio needs the PortAudio library: `brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Debian or Ubuntu.
+## Limits
+
+- It is turn by turn, not simultaneous. It waits for you to stop before it starts.
+- What you say right after it stops talking can be dropped. This stops it from hearing itself.
+- Saying the exact same sentence twice in a row can be ignored the second time.
+- Pauses are found by loudness alone, so a quiet microphone or a noisy room will upset it.
+- The reply check is rough: a short wrong answer can pass, and a long correct translation can be skipped.
+- Playback is built around macOS. On Windows the Hindi audio will not play.
+- The speech server has no password. Start it with `--host 127.0.0.1` so other machines cannot reach it.
+
+## Run it
+
+You need Python, a microphone, an internet connection and a [Groq API key](https://console.groq.com/keys).
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export GROQ_API_KEY="your-groq-api-key"
+python server.py --host 127.0.0.1
 ```
 
-The translation model defaults to `openai/gpt-oss-120b`. Set `GROQ_MODEL` to use another one.
-
-## Running Instructions
-
-Terminal 1 (the first run downloads the Whisper `small` model, a few hundred MB):
+Wait for `Server listening`, then in a second terminal:
 
 ```bash
-python server.py
-```
-
-Wait for `Server listening`, then in terminal 2 (activate the virtual environment and export the key there too):
-
-```bash
+source .venv/bin/activate
+export GROQ_API_KEY="your-groq-api-key"
 python client.py
 ```
 
-## Design Decisions
+<details>
+<summary>PortAudio, models, settings and tests</summary>
 
-* WhisperLive-style streaming ASR is implemented locally to keep the project self-contained.
-* Groq is used for low-latency English-to-Hindi translation.
-* Edge-TTS is used for natural Hindi speech synthesis.
-* Transcript stabilization avoids translating partial ASR hypotheses too early.
-* TTS feedback suppression avoids self-transcription loops.
+**PortAudio.** PyAudio needs it: `brew install portaudio` on macOS, `sudo apt install portaudio19-dev` on Debian or Ubuntu.
 
-## Edge Cases Handled
+**Models**
 
-* Duplicate transcripts
-* Partial transcript stabilization
-* Named entity preservation
-* TTS feedback suppression
+| Step | Model | Change it with |
+|---|---|---|
+| Speech to text | faster-whisper `small`, on the CPU (downloaded on first run) | `python server.py --model ...` |
+| Translation | `openai/gpt-oss-120b` on Groq | `GROQ_MODEL` |
+| Hindi voice | `hi-IN-MadhurNeural` (Edge TTS) | `tts.py` |
 
-## Tests
+**Tests.** They replace Groq with a stub, so they need no API key, microphone or speech model.
 
 ```bash
 pip install pytest
 pytest
 ```
 
-The tests replace Groq with a stub, so they need no API key, microphone or model.
-
-## Limitations
-
-* ASR accuracy depends on microphone quality.
-* Strong accents may affect transcription.
-* Translation quality depends on LLM output.
-* Network latency affects translation response time.
+</details>
